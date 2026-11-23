@@ -47,6 +47,8 @@
 {% endif %}
 {% if goal %}{% with goal_next = "/practice" %}{% include "_goal_card.html" %}{% endwith %}{% endif %}
 {% if brain %}{% include "games/_brain_break.html" %}{% endif %}
+</aside>
+<div class="home-main">
 {% if not wonder_hidden %}
 <section class="card wonder" id="wonder" aria-labelledby="wonder-title">
   <div class="row wonder-head">
@@ -57,11 +59,9 @@
   </div>
   <h2 id="wonder-title">{{ today_fact.title }}</h2>
   <div>{{ today_fact.body | md }}</div>
-  <details><summary>Why does it work?</summary><div>{{ today_fact.why | md }}</div></details>
+  <details><summary>Learn more here …</summary><div>{{ today_fact.why | md }}</div></details>
 </section>
 {% endif %}
-</aside>
-<div class="home-main">
 {% if in_progress %}
 <h2>⏯️ Carry on where you left off</h2>
 {% for a in in_progress %}
