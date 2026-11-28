@@ -1,11 +1,12 @@
 from collections import defaultdict
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.auth import require_user
 from app.goals import goal_status
+from app.helper import clear_error, request_solve, state_for
 from app.db import get_db
 from app.models import Attempt, Paper, Response, Role, SourcePdf, User
 from app.practice.service import (check_answer, give_up, verdict, deadline, is_expired, misses, paper_status, response_for, save_answer,
@@ -231,15 +232,16 @@ def attempt_check(attempt_id: int, q: int = Form(...), answer: str = Form(""), u
 
 
 @router.post("/attempts/{attempt_id}/giveup")
-def attempt_give_up(attempt_id: int, q: int = Form(...), answer: str = Form(""), user: User = Depends(require_user),
-                    db: Session = Depends(get_db)):
+def attempt_give_up(attempt_id: int, request: Request, background: BackgroundTasks, q: int = Form(...),
+                    answer: str = Form(""), user: User = Depends(require_user), db: Session = Depends(get_db)):
     a, done = _practice_attempt(db, attempt_id, user, q)
     if done:
         return done
     try:
-        give_up(db, a, q, answer)
+        r = give_up(db, a, q, answer)
     except ValueError:
         raise HTTPException(400)
+    _solve_soon(request, background, [r.paper_question.problem])  # the worked steps wait on his results
     return RedirectResponse(f"/attempts/{a.id}?q={q}&v=gave_up", status_code=303)
 
 
@@ -267,9 +269,24 @@ def attempt_submit(attempt_id: int, user: User = Depends(require_user), db: Sess
     return RedirectResponse(f"/attempts/{a.id}/results", status_code=303)
 
 
+def _solve_soon(request: Request, background: BackgroundTasks, problems) -> set[int]:
+    """Ask Claude for any missing worked solutions in the background. Returns the ids still being worked out."""
+    solving = set()
+    for p in problems:
+        state = state_for(p)
+        if state == "foggy":
+            clear_error(p.id)  # try Claude again
+        if state in ("missing", "foggy"):
+            request_solve(request.app, p.id, background.add_task)
+            state = "thinking"
+        if state == "thinking":
+            solving.add(p.id)
+    return solving
+
+
 @router.get("/attempts/{attempt_id}/results")
-def attempt_results(attempt_id: int, request: Request, user: User = Depends(require_user),
-                    db: Session = Depends(get_db)):
+def attempt_results(attempt_id: int, request: Request, background: BackgroundTasks,
+                    user: User = Depends(require_user), db: Session = Depends(get_db)):
     a = get_attempt(db, attempt_id, user, allow_parent=True)
     _expire_if_needed(db, a)
     if a.submitted_at is None:
@@ -281,8 +298,10 @@ def attempt_results(attempt_id: int, request: Request, user: User = Depends(requ
     from app.pets.celebrate import celebration
     tz = request.app.state.settings.timezone
     cel = celebration(db, user, a, daily.local_today(tz), tz)
+    solving = _solve_soon(request, background, [r.paper_question.problem for r in rows if r.helped_out])
     return render(request, "results.html", a=a, rows=rows, misses=misses(a), is_owner=a.user_id == user.id,
-                  stars=stars, redo_count=sum(1 for r in a.responses if r.correct_first is False), cel=cel)
+                  stars=stars, redo_count=sum(1 for r in a.responses if r.correct_first is False), cel=cel,
+                  solving=solving)
 
 
 @router.post("/attempts/{attempt_id}/redo")

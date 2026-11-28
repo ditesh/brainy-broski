@@ -69,6 +69,8 @@
         {% if r.hints_used %}You used a hint. {% endif %}It's in "redo my misses" for another go later.</p>
       {% if q.problem.verified and q.problem.reference_solution %}
         <details><summary>See how</summary><div>{{ q.problem.reference_solution | md }}</div></details>
+      {% elif q.problem.id in solving %}
+        <p class="muted">🧠 Working out the steps for this one… check back in a minute.</p>
       {% endif %}
     {% elif r.correct_first == false %}
       {% with pq = q %}{% include "_question.html" %}{% endwith %}

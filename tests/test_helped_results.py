@@ -90,3 +90,32 @@ def test_results_hide_unverified_solution(child_client, db, child, junior_paper)
     a = _done(db, child, junior_paper, lambda a: give_up(db, a, 1))
     html = child_client.get(f"/attempts/{a.id}/results").text
     assert "See how" not in html and "Pair them up" not in html
+
+
+def _unsolved(db, fake_ai, paper):
+    from app import helper
+    from app.ai.schemas import ReferenceSolution
+    helper._inflight.clear(); helper._errors.clear()
+    p = _q(paper, 1).problem
+    p.reference_solution, p.verified = None, None
+    db.commit()
+    fake_ai.add(ReferenceSolution, ReferenceSolution(steps=["Pair them up."], final_answer=p.answer))
+    return p
+
+
+def test_giving_up_starts_the_solve(child_client, db, fake_ai, child, junior_paper):
+    p = _unsolved(db, fake_ai, junior_paper)
+    a = start_attempt(db, child, junior_paper, "practice", [1, 2, 3])
+    child_client.post(f"/attempts/{a.id}/giveup", data={"q": "1"})
+    db.refresh(p)
+    assert p.verified is True and "Pair them up" in p.reference_solution
+
+
+def test_results_start_a_missing_solve_and_say_so(child_client, db, fake_ai, child, junior_paper):
+    p = _unsolved(db, fake_ai, junior_paper)
+    a = _done(db, child, junior_paper, lambda a: give_up(db, a, 1))   # gave up before this fix: never solved
+    html = child_client.get(f"/attempts/{a.id}/results").text
+    assert "Working out the steps" in html
+    db.refresh(p)
+    assert p.verified is True                                          # solved after the page was sent
+    assert "See how" in child_client.get(f"/attempts/{a.id}/results").text
