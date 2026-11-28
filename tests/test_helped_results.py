@@ -69,3 +69,24 @@ def test_progress_lists_gave_up(parent_client, db, child, junior_paper):
 def test_redo_includes_gave_up(db, child, junior_paper):
     a = _done(db, child, junior_paper, lambda a: give_up(db, a, 1))
     assert start_redo(db, a).question_numbers == [1]
+
+
+def _solution(db, paper, verified):
+    p = _q(paper, 1).problem
+    p.reference_solution, p.verified = "Pair them up: **42**.", verified
+    db.commit()
+
+
+def test_results_show_solution_for_gave_up(child_client, db, child, junior_paper):
+    _solution(db, junior_paper, True)
+    a = _done(db, child, junior_paper, lambda a: give_up(db, a, 1))
+    html = child_client.get(f"/attempts/{a.id}/results").text
+    card = html[html.index("Question 1"):html.index("Question 2")]
+    assert "See how" in card and "Pair them up" in card
+
+
+def test_results_hide_unverified_solution(child_client, db, child, junior_paper):
+    _solution(db, junior_paper, False)
+    a = _done(db, child, junior_paper, lambda a: give_up(db, a, 1))
+    html = child_client.get(f"/attempts/{a.id}/results").text
+    assert "See how" not in html and "Pair them up" not in html

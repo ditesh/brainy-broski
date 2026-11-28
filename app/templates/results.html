@@ -67,6 +67,9 @@
       {% with pq = q %}{% include "_question.html" %}{% endwith %}
       <p class="muted">The answer is {{ q.problem.answer }}.{% if r.first_answer %} Your answer: {{ r.first_answer }}{% if r.retry_answer %} · second try: {{ r.retry_answer }}{% endif %}.{% endif %}
         {% if r.hints_used %}You used a hint. {% endif %}It's in "redo my misses" for another go later.</p>
+      {% if q.problem.verified and q.problem.reference_solution %}
+        <details><summary>See how</summary><div>{{ q.problem.reference_solution | md }}</div></details>
+      {% endif %}
     {% elif r.correct_first == false %}
       {% with pq = q %}{% include "_question.html" %}{% endwith %}
       <p class="muted">Your answer: {{ r.first_answer }}{% if r.retry_answer %} · second try: {{ r.retry_answer }}{% endif %}</p>
